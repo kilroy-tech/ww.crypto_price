@@ -1,0 +1,324 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Crypto Price</title>
+  <link rel="stylesheet" href="/apps/kilroy.utils/lib/font-awesome/6.5.2/css/all.min.css">
+  <style>
+    :root { color-scheme: dark; font-family: "Space Grotesk", system-ui, sans-serif; --bg: #0a1218; --panel: rgba(14, 30, 40, 0.85); --ink: #e9f4f8; --muted: #7fa8b5; --line: rgba(143, 206, 225, 0.15); --accent: #f0c040; --error: #e77471; }
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; padding: 6px; color: var(--ink); background: var(--bg); display: flex; align-items: center; justify-content: center; }
+    main { width: 288px; max-width: 100%; padding: 10px; border: 1px solid var(--line); border-radius: 12px; background: linear-gradient(160deg, rgba(18, 38, 50, 0.9), rgba(10, 24, 32, 0.85)); box-shadow: 0 16px 40px rgba(0, 0, 0, 0.3); }
+    header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .tools { display: flex; gap: 4px; flex-shrink: 0; }
+    button, select, input { font: inherit; color: inherit; }
+    button { cursor: pointer; }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    .icon-button { width: 28px; height: 28px; background: transparent; border: 0; border-radius: 4px; color: var(--muted); }
+    .icon-button:hover { background: var(--panel); color: var(--ink); }
+    .quote { padding: 4px 0 10px; text-align: center; }
+    #market { font-size: 18px; font-weight: 600; line-height: 28px; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+    #price { font-size: 30px; font-weight: 700; color: var(--accent); line-height: 1.1; margin: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+    #unit { color: var(--muted); font-size: 10px; margin: 2px 0 0; overflow-wrap: anywhere; }
+    dl { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; padding: 0; margin: 0; }
+    dl div { min-width: 0; text-align: center; padding: 7px 3px; border-radius: 6px; background: rgba(255, 255, 255, 0.03); border: 1px solid var(--line); }
+    dt { color: var(--muted); font-size: 9px; text-transform: uppercase; }
+    dd { margin: 2px 0 0; font: 12px "IBM Plex Mono", monospace; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+    footer { display: flex; align-items: center; justify-content: center; gap: 5px; margin-top: 8px; color: var(--muted); font-size: 9px; }
+    footer p { margin: 0; overflow-wrap: anywhere; }
+    #status { width: 5px; height: 5px; flex: 0 0 5px; border-radius: 50%; background: #4cc417; font-size: 0; }
+    #status[data-error="true"] { background: var(--error); }
+    #status[data-loading="true"] { background: var(--accent); animation: pulse-ring 1s ease-in-out infinite; }
+    @keyframes pulse-ring { 0%, 100% { box-shadow: 0 0 0 2px rgba(240, 192, 64, 0.3); } 50% { box-shadow: 0 0 0 5px rgba(240, 192, 64, 0.15); } }
+    @media (prefers-reduced-motion: reduce) { #status[data-loading="true"] { animation: none; } }
+    #error, #settings-error { color: var(--error); font-size: 11px; overflow-wrap: anywhere; margin: 6px 0 0; }
+    dialog { width: 270px; max-width: calc(100vw - 20px); max-height: calc(100dvh - 16px); overflow: auto; padding: 6px 12px 8px; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; }
+    dialog::backdrop { background: rgba(0, 0, 0, 0.65); }
+    .dialog-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
+    h2 { font-size: 14px; margin: 0; }
+    form { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px; }
+    label { display: grid; gap: 4px; min-width: 0; font-size: 11px; color: var(--muted); }
+    label[hidden] { display: none; }
+    .interval-setting { grid-column: 1 / -1; display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+    .interval-setting input { width: 72px; flex: 0 0 72px; }
+    select, input { width: 100%; min-width: 0; height: 32px; border: 1px solid var(--line); border-radius: 4px; background: var(--panel); padding: 5px; color: var(--ink); font-size: 12px; }
+    .apply { grid-column: 1 / -1; height: 30px; border: 0; border-radius: 4px; background: var(--accent); color: #10251f; padding: 0 12px; font-size: 12px; }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <p id="market">BTC/USD</p>
+      <div class="tools">
+        <button id="edit" class="icon-button" type="button" title="Price settings" aria-label="Price settings" aria-haspopup="dialog" disabled><i class="fa-solid fa-gear" aria-hidden="true"></i></button>
+        <button id="refresh" class="icon-button" type="button" title="Refresh price" aria-label="Refresh price" disabled><i class="fa-solid fa-arrow-rotate-right" aria-hidden="true"></i></button>
+      </div>
+    </header>
+    <section class="quote" aria-label="Current price" aria-live="polite">
+      <p id="price">--</p>
+      <p id="unit">Coinbase · USD per BTC</p>
+    </section>
+    <dl>
+      <div><dt>Bid</dt><dd id="bid">--</dd></div>
+      <div><dt>Ask</dt><dd id="ask">--</dd></div>
+      <div><dt>24h change</dt><dd id="change">--</dd></div>
+    </dl>
+    <footer>
+      <p id="status" role="status">Initializing...</p>
+      <p id="updated">Not updated yet</p>
+    </footer>
+    <p id="error" role="alert" hidden></p>
+  </main>
+  <dialog id="settings-dialog" aria-labelledby="settings-title">
+    <div class="dialog-header">
+      <h2 id="settings-title">Price settings</h2>
+      <button id="dismiss" class="icon-button" type="button" title="Close settings" aria-label="Close settings"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+    </div>
+    <form id="settings">
+      <label>Exchange<select id="exchange"><option value="coinbase">Coinbase</option><option value="kraken">Kraken</option><option value="other">Other...</option></select></label>
+      <label>Currency pair<input id="pair" value="BTC/USD" aria-label="Currency pair" maxlength="40" required autocapitalize="characters" spellcheck="false"></label>
+      <label id="custom-exchange-label" hidden>Exchange name<input id="custom-exchange" maxlength="64" autocapitalize="none" spellcheck="false" disabled></label>
+      <label class="interval-setting"><span>Update every</span><input id="interval" type="number" min="20" max="3600" step="1" value="60" required><span>secs</span></label>
+      <button id="apply" class="apply" type="submit" disabled>Apply</button>
+    </form>
+    <p id="settings-error" role="alert" hidden></p>
+  </dialog>
+  <script type="module">
+    const ENDPOINT = '/api/v1/pd/webhook_sync/API_TOKEN/kilroy.exchanges.webhooks/get_price';
+    const SETTINGS_KEY = 'crypto_price_settings';
+    const exchanges = { coinbase: 'Coinbase', kraken: 'Kraken' };
+    const elements = Object.fromEntries(['settings', 'settings-dialog', 'settings-error', 'edit', 'dismiss', 'exchange', 'custom-exchange-label', 'custom-exchange', 'interval', 'pair', 'apply', 'refresh', 'market', 'price', 'unit', 'bid', 'ask', 'change', 'status', 'updated', 'error'].map(id => [id, document.getElementById(id)]));
+    let settings = { exchange: 'coinbase', ticker: 'BTC/USD', intervalSeconds: 60 };
+    let sdk;
+    let ready = false;
+    let closed = false;
+    let timer;
+    let controller;
+    let generation = 0;
+    let lastUpdated = null;
+    let saveQueue = Promise.resolve();
+    const subscriptions = [];
+
+    function normalizeSettings(value) {
+      if (!value || typeof value !== 'object') throw new Error('Invalid price settings.');
+      const exchange = String(value.exchange || '').trim().toLowerCase();
+      if (!/^[a-z0-9][a-z0-9_-]{0,63}$/.test(exchange)) throw new Error('Enter a configured CCXT exchange name.');
+      const ticker = String(value.ticker || '').trim().toUpperCase().replace('-', '/');
+      if (!/^[A-Z0-9]{1,18}\/[A-Z0-9]{1,18}$/.test(ticker)) throw new Error('Enter a currency pair such as BTC/USD or ETH/USDC.');
+      const intervalSeconds = value.intervalSeconds === undefined ? 60 : Number(value.intervalSeconds);
+      if (!Number.isInteger(intervalSeconds) || intervalSeconds < 20 || intervalSeconds > 3600) throw new Error('Update frequency must be a whole number from 20 to 3600 seconds.');
+      return { exchange, ticker, intervalSeconds };
+    }
+
+    function applyUrlSettings(current, params) {
+      return normalizeSettings({
+        exchange: params.has('exchange') ? params.get('exchange').trim().toLowerCase() : current.exchange,
+        ticker: params.has('ticker') ? params.get('ticker') : current.ticker,
+        intervalSeconds: current.intervalSeconds
+      });
+    }
+
+    function updateExchangeField() {
+      const custom = elements.exchange.value === 'other';
+      elements['custom-exchange-label'].hidden = !custom;
+      elements['custom-exchange'].disabled = !custom;
+      elements['custom-exchange'].required = custom;
+    }
+
+    function populateSettings() {
+      elements.exchange.value = Object.hasOwn(exchanges, settings.exchange) ? settings.exchange : 'other';
+      elements['custom-exchange'].value = elements.exchange.value === 'other' ? settings.exchange : '';
+      elements.pair.value = settings.ticker;
+      elements.interval.value = settings.intervalSeconds;
+      updateExchangeField();
+    }
+
+    function finiteNumber(value) {
+      if (value === null || value === undefined || value === '') return null;
+      const number = typeof value === 'number' ? value : typeof value === 'string' ? Number(value) : NaN;
+      return Number.isFinite(number) ? number : null;
+    }
+
+    function readQuote(payload) {
+      if (payload?.success === false) throw new Error('The pricing webhook reported a failure.');
+      const result = payload?.args?.results ?? payload?.args?.x ?? payload?.args?.value ?? payload?.output ?? payload?.results ?? payload;
+      if (result?.success === false) throw new Error('The pricing workflow failed.');
+      let quote = result?.args?.[0]?.text ?? result;
+      if (typeof quote === 'string') {
+        try { quote = JSON.parse(quote); } catch { throw new Error('The pricing webhook returned invalid quote data.'); }
+      }
+      if (quote?.success === false) {
+        const detail = quote.error?.message ?? quote.response?.message ?? (typeof quote.error === 'string' ? quote.error : 'Check the exchange account configuration and currency pair.');
+        throw new Error(String(detail).slice(0, 300));
+      }
+      const ticker = quote?.response ?? quote;
+      const price = finiteNumber(ticker?.last);
+      if (price === null || price <= 0) throw new Error('No current last-traded price was returned for this market.');
+      return { price, bid: finiteNumber(ticker.bid), ask: finiteNumber(ticker.ask), percentage: finiteNumber(ticker.percentage) };
+    }
+
+    function formatPrice(value) {
+      if (value === null) return '--';
+      return new Intl.NumberFormat(undefined, { maximumFractionDigits: 12, maximumSignificantDigits: 10 }).format(value);
+    }
+
+    function setStatus(message, failed = false, loading = false) {
+      elements.status.textContent = message;
+      elements.status.title = message;
+      elements.status.dataset.error = String(failed);
+      elements.status.dataset.loading = String(loading);
+    }
+
+    function showError(message) {
+      elements.error.textContent = String(message).slice(0, 400);
+      elements.error.hidden = false;
+    }
+
+    function showMarket() {
+      const [base, quote] = settings.ticker.split('/');
+      elements.market.textContent = settings.ticker;
+      elements.unit.textContent = `${Object.hasOwn(exchanges, settings.exchange) ? exchanges[settings.exchange] : settings.exchange} · ${quote} per ${base}`;
+      for (const id of ['price', 'bid', 'ask', 'change']) elements[id].textContent = '--';
+      elements.updated.textContent = 'Not updated yet';
+      lastUpdated = null;
+    }
+
+    async function refreshPrice() {
+      if (!ready || closed || controller) return;
+      clearTimeout(timer);
+      const requestGeneration = generation;
+      const requestController = new AbortController();
+      controller = requestController;
+      const timeout = setTimeout(() => requestController.abort(), 25000);
+      elements.refresh.disabled = true;
+      elements.error.hidden = true;
+      setStatus('Updating...', false, true);
+      try {
+        const response = await fetch(ENDPOINT, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-CONCLUENT-TOKEN': window.CURR_AUTH_TOKEN || '' },
+          credentials: 'same-origin',
+          signal: requestController.signal,
+          body: JSON.stringify({
+            from: 'crypto-price-widget', sync: true,
+            tfrom: 'crypto-price-widget', tusername: 'widget', tagentname: 'crypto-price-widget',
+            args: [{ text: JSON.stringify({ exchange: settings.exchange, ticker: settings.ticker }) }],
+            targs: JSON.stringify({ exchange: settings.exchange })
+          })
+        });
+        if (!response.ok) throw new Error(`Price request failed (HTTP ${response.status}).`);
+        const quote = readQuote(await response.json());
+        if (closed || generation !== requestGeneration) return;
+        elements.price.textContent = formatPrice(quote.price);
+        elements.bid.textContent = formatPrice(quote.bid);
+        elements.ask.textContent = formatPrice(quote.ask);
+        elements.change.textContent = quote.percentage === null ? '--' : `${quote.percentage > 0 ? '+' : ''}${quote.percentage.toFixed(2)}%`;
+        lastUpdated = new Date();
+        elements.updated.textContent = `Updated ${lastUpdated.toLocaleTimeString()}`;
+        setStatus(`Current · refreshes every ${settings.intervalSeconds} seconds`);
+      } catch (error) {
+        if (closed || generation !== requestGeneration) return;
+        showError(error.name === 'AbortError' ? 'Price request timed out.' : error.message || 'Price request failed.');
+        setStatus(lastUpdated ? 'Update failed · showing last successful price' : 'Price unavailable', true);
+      } finally {
+        clearTimeout(timeout);
+        if (controller === requestController) controller = null;
+        if (!closed && generation === requestGeneration) {
+          elements.refresh.disabled = false;
+          timer = setTimeout(refreshPrice, settings.intervalSeconds * 1000);
+        }
+      }
+    }
+
+    elements.settings.addEventListener('submit', event => {
+      event.preventDefault();
+      if (!ready || closed) return;
+      let next;
+      try {
+        next = normalizeSettings({
+          exchange: elements.exchange.value === 'other' ? elements['custom-exchange'].value : elements.exchange.value,
+          ticker: elements.pair.value,
+          intervalSeconds: elements.interval.value
+        });
+      }
+      catch (error) {
+        elements['settings-error'].textContent = error.message;
+        elements['settings-error'].hidden = false;
+        return;
+      }
+      generation += 1;
+      clearTimeout(timer);
+      controller?.abort();
+      controller = null;
+      settings = next;
+      elements.pair.value = settings.ticker;
+      elements['settings-dialog'].close();
+      showMarket();
+      const saved = JSON.stringify(settings);
+      saveQueue = saveQueue.then(() => sdk.setKV(SETTINGS_KEY, saved)).catch(() => {
+        if (!closed) showError('Settings could not be saved; this session will keep using them.');
+      });
+      void refreshPrice();
+    });
+    elements.exchange.addEventListener('change', updateExchangeField);
+    elements.edit.addEventListener('click', () => {
+      populateSettings();
+      elements['settings-error'].hidden = true;
+      elements['settings-dialog'].showModal();
+    });
+    elements.dismiss.addEventListener('click', () => elements['settings-dialog'].close());
+    elements['settings-dialog'].addEventListener('keydown', event => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        elements['settings-dialog'].close();
+      }
+    });
+    elements.refresh.addEventListener('click', () => { void refreshPrice(); });
+
+    function closeWidget() {
+      if (closed) return;
+      closed = true;
+      generation += 1;
+      clearTimeout(timer);
+      controller?.abort();
+      subscriptions.forEach(unsubscribe => unsubscribe());
+      sdk?.disconnect();
+      elements.apply.disabled = true;
+      elements.edit.disabled = true;
+      elements['settings-dialog'].close();
+      elements.refresh.disabled = true;
+      setStatus('Closed');
+    }
+    window.addEventListener('pagehide', event => { if (!event.persisted) closeWidget(); });
+
+    async function initialize() {
+      try {
+        const params = new URLSearchParams(location.search);
+        if (!params.get('alias')?.trim() || !params.get('group_name')?.trim()) throw new Error('Launch this widget through Kilroy to supply alias and group_name.');
+        const { initWebWidget } = await import('/apps/kilroy.utils/lib/kilroy/js/webwidget_sdk.js');
+        sdk = initWebWidget({ focusBridgeEnabled: true, targetOrigin: location.origin });
+        subscriptions.push(sdk.onLifecycle(({ event }) => { if (event === 'WIDGET_CLOSING') closeWidget(); }));
+        await sdk.ready;
+        const saved = await sdk.getKV(SETTINGS_KEY, null);
+        if (closed) return;
+        if (saved) {
+          try { settings = normalizeSettings(typeof saved === 'string' ? JSON.parse(saved) : saved); }
+          catch { showError('Saved settings are invalid; using Coinbase BTC/USD.'); }
+        }
+        settings = applyUrlSettings(settings, params);
+        populateSettings();
+        showMarket();
+        ready = true;
+        elements.apply.disabled = false;
+        elements.edit.disabled = false;
+        void refreshPrice();
+      } catch (error) {
+        if (!closed) { setStatus('Initialization failed', true); showError(error.message); }
+      }
+    }
+    void initialize();
+  </script>
+</body>
+</html>

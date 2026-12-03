@@ -1,0 +1,6 @@
+{
+  "name": "Crypto Price",
+  "description": "Current cryptocurrency prices from any configured exchange supported by CCXT.",
+  "swarm": "none",
+  "audience": "owner"
+}
