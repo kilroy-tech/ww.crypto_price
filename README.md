@@ -22,6 +22,10 @@ Apply saves settings through the WebWidget SDK, closes the modal, and fetches im
 
 If an update fails, the last successful price and timestamp remain visible, with an error indicator and message. Bid, ask, or percentage values not provided by the exchange display as `--`. The main price uses CCXT's `last` field, not a bid/ask estimate.
 
+The arrow beside the price is green/up when the current price exceeds the arithmetic average of earlier successful samples from the preceding hour, and red/down when below it. A neutral dash means the price equals that average or no previous sample is available. Hover over the indicator for the comparison average and sample count. The current price is added after comparison; failed requests do not add samples. Samples expire by timestamp rather than a fixed count, so changing refresh frequency preserves a true one-hour window. At a steady cadence this is approximately 180 samples at 20 seconds or 60 at 60 seconds; manual refreshes also contribute. The indicator describes the sampled average, not the exchange's 24-hour percentage change.
+
+One SDK storage entry (`crypto_price_history`) holds the current market identity and its timestamped samples. Each successful quote saves the updated history. On reload, valid preceding-hour samples are restored before the first request, including the latest saved price, update time, and movement indicator. Expired, future-dated, malformed, or mismatched-market samples are discarded. Changing the exchange or pair clears both in-memory and stored history, including when a URL selects a different market. Returning to an earlier market starts fresh; there is no per-market archive. Changing only refresh frequency retains history. Sampling does not continue while the widget is closed. Persistence is scoped to the widget's SDK storage, so a newly launched instance or a different device may have separate history. Storage failures leave the widget operating with in-memory history and log a warning.
+
 ## URL Arguments
 
 Optional widget-specific search arguments:

@@ -19,6 +19,10 @@
     .icon-button:hover { background: var(--panel); color: var(--ink); }
     .quote { padding: 4px 0 10px; text-align: center; }
     #market { font-size: 18px; font-weight: 600; line-height: 28px; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+    .price-row { display: flex; align-items: center; justify-content: center; gap: 6px; }
+    #movement { flex: 0 0 18px; font-size: 18px; color: var(--muted); }
+    #movement[data-direction="up"] { color: #4cc417; }
+    #movement[data-direction="down"] { color: #e77471; }
     #price { font-size: 30px; font-weight: 700; color: var(--accent); line-height: 1.1; margin: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
     #unit { color: var(--muted); font-size: 10px; margin: 2px 0 0; overflow-wrap: anywhere; }
     dl { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; padding: 0; margin: 0; }
@@ -57,7 +61,10 @@
       </div>
     </header>
     <section class="quote" aria-label="Current price" aria-live="polite">
-      <p id="price">--</p>
+      <div class="price-row">
+        <p id="price">--</p>
+        <span id="movement" role="img" aria-label="Waiting for price history" title="Waiting for price history" data-direction="neutral"><i class="fa-solid fa-minus" aria-hidden="true"></i></span>
+      </div>
       <p id="unit">Coinbase · USD per BTC</p>
     </section>
     <dl>
@@ -88,8 +95,10 @@
   <script type="module">
     const ENDPOINT = '/api/v1/pd/webhook_sync/API_TOKEN/kilroy.exchanges.webhooks/get_price';
     const SETTINGS_KEY = 'crypto_price_settings';
+    const HISTORY_KEY = 'crypto_price_history';
+    const PRICE_WINDOW_MS = 60 * 60 * 1000;
     const exchanges = { coinbase: 'Coinbase', kraken: 'Kraken' };
-    const elements = Object.fromEntries(['settings', 'settings-dialog', 'settings-error', 'edit', 'dismiss', 'exchange', 'custom-exchange-label', 'custom-exchange', 'interval', 'pair', 'apply', 'refresh', 'market', 'price', 'unit', 'bid', 'ask', 'change', 'status', 'updated', 'error'].map(id => [id, document.getElementById(id)]));
+    const elements = Object.fromEntries(['settings', 'settings-dialog', 'settings-error', 'edit', 'dismiss', 'exchange', 'custom-exchange-label', 'custom-exchange', 'interval', 'pair', 'apply', 'refresh', 'market', 'price', 'movement', 'unit', 'bid', 'ask', 'change', 'status', 'updated', 'error'].map(id => [id, document.getElementById(id)]));
     let settings = { exchange: 'coinbase', ticker: 'BTC/USD', intervalSeconds: 60 };
     let sdk;
     let ready = false;
@@ -98,6 +107,7 @@
     let controller;
     let generation = 0;
     let lastUpdated = null;
+    let priceSamples = [];
     let saveQueue = Promise.resolve();
     const subscriptions = [];
 
@@ -164,6 +174,65 @@
       return new Intl.NumberFormat(undefined, { maximumFractionDigits: 12, maximumSignificantDigits: 10 }).format(value);
     }
 
+    function showMovement(direction, message) {
+      elements.movement.dataset.direction = direction;
+      elements.movement.title = message;
+      elements.movement.setAttribute('aria-label', message);
+      elements.movement.firstElementChild.className = `fa-solid fa-${direction === 'up' ? 'arrow-up' : direction === 'down' ? 'arrow-down' : 'minus'}`;
+    }
+
+    function updateMovement(price, samples) {
+      if (samples.length) {
+        const average = samples.reduce((mean, sample, index) => mean + (sample.price - mean) / (index + 1), 0);
+        const direction = price > average ? 'up' : price < average ? 'down' : 'neutral';
+        const relation = direction === 'up' ? 'Above' : direction === 'down' ? 'Below' : 'Equal to';
+        showMovement(direction, `${relation} preceding-hour sample average: ${formatPrice(average)} (${samples.length} samples)`);
+      } else {
+        showMovement('neutral', 'Waiting for price history');
+      }
+    }
+
+    function persistHistory() {
+      const saved = JSON.stringify({ exchange: settings.exchange, ticker: settings.ticker, samples: priceSamples });
+      saveQueue = saveQueue.then(() => sdk.setKV(HISTORY_KEY, saved)).catch(error => {
+        console.warn('[crypto_price] Could not save price history', error);
+      });
+      return saveQueue;
+    }
+
+    function recordPrice(price, timestamp) {
+      priceSamples = priceSamples.filter(sample => sample.timestamp >= timestamp - PRICE_WINDOW_MS && sample.timestamp <= timestamp);
+      updateMovement(price, priceSamples);
+      priceSamples.push({ price, timestamp });
+      void persistHistory();
+    }
+
+    async function restoreHistory() {
+      const saved = await sdk.getKV(HISTORY_KEY, null);
+      if (closed) return;
+      priceSamples = [];
+      try {
+        const history = typeof saved === 'string' ? JSON.parse(saved) : saved;
+        if (history?.exchange === settings.exchange && history?.ticker === settings.ticker && Array.isArray(history.samples)) {
+          const now = Date.now();
+          priceSamples = history.samples.filter(sample => sample && typeof sample.price === 'number' && Number.isFinite(sample.price) && sample.price > 0 &&
+            typeof sample.timestamp === 'number' && Number.isFinite(sample.timestamp) && sample.timestamp >= now - PRICE_WINDOW_MS && sample.timestamp <= now)
+            .map(sample => ({ price: sample.price, timestamp: sample.timestamp }))
+            .sort((left, right) => left.timestamp - right.timestamp);
+        }
+      } catch (error) {
+        console.warn('[crypto_price] Ignoring invalid saved price history', error);
+      }
+      if (priceSamples.length) {
+        const latest = priceSamples[priceSamples.length - 1];
+        elements.price.textContent = formatPrice(latest.price);
+        lastUpdated = new Date(latest.timestamp);
+        elements.updated.textContent = `Updated ${lastUpdated.toLocaleTimeString()}`;
+        updateMovement(latest.price, priceSamples.slice(0, -1));
+      }
+      void persistHistory();
+    }
+
     function setStatus(message, failed = false, loading = false) {
       elements.status.textContent = message;
       elements.status.title = message;
@@ -183,6 +252,8 @@
       for (const id of ['price', 'bid', 'ask', 'change']) elements[id].textContent = '--';
       elements.updated.textContent = 'Not updated yet';
       lastUpdated = null;
+      priceSamples = [];
+      showMovement('neutral', 'Waiting for price history');
     }
 
     async function refreshPrice() {
@@ -216,6 +287,7 @@
         elements.ask.textContent = formatPrice(quote.ask);
         elements.change.textContent = quote.percentage === null ? '--' : `${quote.percentage > 0 ? '+' : ''}${quote.percentage.toFixed(2)}%`;
         lastUpdated = new Date();
+        recordPrice(quote.price, lastUpdated.getTime());
         elements.updated.textContent = `Updated ${lastUpdated.toLocaleTimeString()}`;
         setStatus(`Current · refreshes every ${settings.intervalSeconds} seconds`);
       } catch (error) {
@@ -252,10 +324,14 @@
       clearTimeout(timer);
       controller?.abort();
       controller = null;
+      const marketChanged = next.exchange !== settings.exchange || next.ticker !== settings.ticker;
       settings = next;
       elements.pair.value = settings.ticker;
       elements['settings-dialog'].close();
-      showMarket();
+      if (marketChanged) {
+        showMarket();
+        void persistHistory();
+      }
       const saved = JSON.stringify(settings);
       saveQueue = saveQueue.then(() => sdk.setKV(SETTINGS_KEY, saved)).catch(() => {
         if (!closed) showError('Settings could not be saved; this session will keep using them.');
@@ -310,6 +386,8 @@
         settings = applyUrlSettings(settings, params);
         populateSettings();
         showMarket();
+        await restoreHistory();
+        if (closed) return;
         ready = true;
         elements.apply.disabled = false;
         elements.edit.disabled = false;
